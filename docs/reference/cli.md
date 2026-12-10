@@ -97,6 +97,12 @@ JSON-RPC ID and performs at most one send. Reusing an ID can suppress duplicate 
 only when the peer implements deduplication for that caller. After an ambiguous
 timeout, consult the peer's recovery contract before sending again.
 
+The probe waits up to five seconds per blocking socket operation by default. For
+a slower peer, set the wait explicitly, for example `--socket-timeout 15` before
+the port. Positive fractional seconds are accepted. Discovery and the blocking
+send both use this setting, so the total invocation can take longer. A timeout
+after submission leaves the worker outcome unknown. The probe sends once.
+
 ## JSON output
 
 | Command | Top-level fields |

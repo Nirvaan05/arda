@@ -58,7 +58,8 @@ Hello, World! I have received your request (ARDA loopback hello)
 
 The probe sends one text part to the port you select on `127.0.0.1` and prints the
 peer's returned Message or Task as JSON. It accepts same-origin HTTP interfaces without
-a tenant or query string, with a five-second socket timeout and a 1 MiB response limit.
+a tenant or query string, with a five-second default socket timeout and a 1 MiB response limit.
+Use `--socket-timeout SECONDS` before the port when a local peer needs longer to answer.
 It skips proxies, redirects, credentials, retries, and follow-up requests. Use a peer
 you started yourself and synthetic text. The returned JSON is data from that peer.
 

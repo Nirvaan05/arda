@@ -6,6 +6,7 @@ import re
 import sys
 from contextlib import closing
 from http.client import HTTPConnection, HTTPException
+from threading import TIMEOUT_MAX
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -13,6 +14,7 @@ HOST = '127.0.0.1'
 VERSION = '1.0'
 CARD_VERSION = re.compile(rf'{re.escape(VERSION)}(?:\.[0-9]+)?')
 MAX_RESPONSE = 1024 * 1024
+DEFAULT_TIMEOUT = 5
 
 
 def request_json(connection, method, path, payload=None):
@@ -59,13 +61,13 @@ def jsonrpc_path(card, port):
     raise ValueError('Agent Card has no same-origin A2A 1.0 JSON-RPC interface for this probe')
 
 
-def send_message(port, text, *, message_id=None):
+def send_message(port, text, *, message_id=None, socket_timeout=DEFAULT_TIMEOUT):
     if message_id is None:
         message_id = str(uuid4())
     elif not nonblank(message_id):
         raise ValueError('message ID must be nonblank')
     # Connect only to the explicitly selected loopback port, even when a card advertises other URLs.
-    with closing(HTTPConnection(HOST, port, timeout=5)) as connection:
+    with closing(HTTPConnection(HOST, port, timeout=socket_timeout)) as connection:
         card = request_json(connection, 'GET', '/.well-known/agent-card.json')
         path = jsonrpc_path(card, port)
         request_id = str(uuid4())
@@ -140,15 +142,20 @@ def main(argv=None):
     parser.add_argument('--require-answer', action='store_true',
                         help='require a nonblank agent text reply or completed task with text artifacts')
     parser.add_argument('--message-id', help='use this logical message ID (default: a new UUID)')
+    parser.add_argument('--socket-timeout', type=float, default=DEFAULT_TIMEOUT, metavar='SECONDS',
+                        help='socket operation timeout in seconds (default: %(default)s)')
     parser.add_argument('port', type=int, help=f'HTTP port on {HOST}')
     parser.add_argument('text', help='one synthetic text message')
     args = parser.parse_args(argv)
+    if not 0 < args.socket_timeout <= TIMEOUT_MAX:
+        parser.error('--socket-timeout must be positive and within the platform timeout range')
     if args.message_id is not None and not nonblank(args.message_id):
         parser.error('--message-id must be nonblank')
     if not 1 <= args.port <= 65535 or not args.text.strip():
         parser.error('provide a port from 1 to 65535 and nonempty text')
     try:
-        response = send_message(args.port, args.text, message_id=args.message_id)
+        response = send_message(args.port, args.text, message_id=args.message_id,
+                                socket_timeout=args.socket_timeout)
         print(json.dumps(response))
         if args.require_answer:
             require_answer(response['result'])

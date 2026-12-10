@@ -3,7 +3,9 @@ import subprocess
 import sys
 import threading
 import unittest
+from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from unittest import mock
 
 import isolation  # noqa: F401  (before any test runs: keeps tests away from real Herdr)
 
@@ -97,6 +99,24 @@ class A2ATests(unittest.TestCase):
             process = self.run_probe('--message-id', invalid)
             self.assertEqual(process.returncode, 2)
             self.assertIn('nonblank', process.stderr)
+        self.assertEqual(self.server.calls, [])
+
+    def test_explicit_socket_timeout_allows_the_normal_exchange(self):
+        from arda import a2a
+
+        port = self.server.server_port
+        for options, seconds in (([], 5), (['--socket-timeout', '12.5'], 12.5)):
+            with self.subTest(seconds=seconds), mock.patch.object(a2a, 'HTTPConnection', wraps=HTTPConnection) as conn:
+                self.assertEqual(a2a.main([*options, str(port), 'hello']), 0)
+                conn.assert_called_once_with('127.0.0.1', port, timeout=seconds)
+        self.assertEqual([call[0] for call in self.server.calls], ['GET', 'POST'] * 2)
+
+    def test_invalid_socket_timeout_is_rejected_before_discovery(self):
+        for timeout in ('0', '-1', 'nan', 'inf', 'bad', '1e100'):
+            with self.subTest(timeout=timeout):
+                result = self.run_probe('--socket-timeout', timeout)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn('--socket-timeout', result.stderr)
         self.assertEqual(self.server.calls, [])
 
     def test_require_answer_preserves_nonanswers_for_inspection(self):
