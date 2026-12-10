@@ -1,0 +1,108 @@
+import json
+import subprocess
+import sys
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+import isolation  # noqa: F401  (before any test runs: keeps tests away from real Herdr)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def reply(self, status, body):
+        self.send_response(status)
+        self.send_header('Content-Type', 'application/json')
+        self.end_headers()
+        self.wfile.write(json.dumps(body).encode('utf-8'))
+
+    def do_GET(self):
+        self.server.calls.append(('GET', self.path, self.headers['A2A-Version']))
+        if self.server.redirect_card:
+            self.send_response(302)
+            self.send_header('Location', '/elsewhere')
+            self.end_headers()
+        else:
+            self.reply(200, self.server.card)
+
+    def do_POST(self):
+        request = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        self.server.calls.append(('POST', self.path, self.headers['A2A-Version'], request))
+        self.reply(200, {'jsonrpc': '2.0', 'id': request['id'], **self.server.reply_fields})
+
+    def log_message(self, *args):
+        pass
+
+
+class A2ATests(unittest.TestCase):
+    def setUp(self):
+        self.server = HTTPServer(('127.0.0.1', 0), Handler)
+        self.addCleanup(self.server.server_close)
+        self.server.calls = []
+        self.server.redirect_card = False
+        self.interface = {'url': f'http://127.0.0.1:{self.server.server_port}/rpc',
+                          'protocolVersion': '1.0', 'protocolBinding': 'JSONRPC'}
+        self.server.card = {'supportedInterfaces': [self.interface]}
+        self.server.reply_fields = {'result': {'message': {
+            'messageId': 'reply-1', 'contextId': 'context-1', 'role': 'ROLE_AGENT',
+            'parts': [{'text': 'Echo: hello'}],
+        }}}
+        worker = threading.Thread(target=self.server.serve_forever)
+        worker.start()
+        self.addCleanup(worker.join)
+        self.addCleanup(self.server.shutdown)
+
+    def run_probe(self):
+        return subprocess.run(
+            [sys.executable, '-m', 'arda.a2a', str(self.server.server_port), '--', 'hello'],
+            capture_output=True, text=True, timeout=10,
+        )
+
+    def test_discovers_and_sends_one_a2a_1_0_message(self):
+        self.server.card['supportedInterfaces'].insert(0, {**self.interface, 'protocolVersion': '0.3'})
+        result = self.run_probe()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        discovery, (method, path, version, request) = self.server.calls
+        self.assertEqual(discovery, ('GET', '/.well-known/agent-card.json', '1.0'))
+        self.assertEqual((method, path, version), ('POST', '/rpc', '1.0'))
+        self.assertEqual((request['jsonrpc'], request['method']), ('2.0', 'SendMessage'))
+        message = request['params']['message']
+        self.assertTrue(message['messageId'])
+        self.assertEqual((message['role'], message['parts']), ('ROLE_USER', [{'text': 'hello'}]))
+        self.assertEqual(json.loads(result.stdout)['result'], self.server.reply_fields['result'])
+
+    def test_refuses_cards_without_a_same_origin_1_0_interface(self):
+        for changes in ({'protocolVersion': '0.3'}, {'url': 'http://127.0.0.1:1/rpc'}):
+            with self.subTest(changes=changes):
+                self.server.calls.clear()
+                self.server.card['supportedInterfaces'] = [{**self.interface, **changes}]
+                result = self.run_probe()
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn('same-origin A2A 1.0 JSON-RPC', result.stderr)
+                self.assertEqual(self.server.calls, [('GET', '/.well-known/agent-card.json', '1.0')])
+
+    def test_rejects_a_response_with_the_wrong_request_id(self):
+        self.server.reply_fields['id'] = 'wrong-id'
+        result = self.run_probe()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('does not match the request', result.stderr)
+        self.assertEqual(result.stdout, '')
+
+    def test_ignores_patch_version_in_the_card(self):
+        self.interface['protocolVersion'] = '1.0.3'
+        result = self.run_probe()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.server.calls[1][2], '1.0')
+
+    def test_does_not_follow_a_card_redirect(self):
+        self.server.redirect_card = True
+        result = self.run_probe()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('GET returned HTTP 302', result.stderr)
+        self.assertEqual(self.server.calls, [('GET', '/.well-known/agent-card.json', '1.0')])
+
+    def test_does_not_send_a_message_if_the_card_requires_authentication(self):
+        self.server.card['securityRequirements'] = [{'schemes': {'bearer': {'list': []}}}]
+        result = self.run_probe()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('without security requirements', result.stderr)
+        self.assertEqual(self.server.calls, [('GET', '/.well-known/agent-card.json', '1.0')])

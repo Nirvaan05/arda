@@ -69,6 +69,15 @@ same options. It also creates the `arda.exe` launcher. See the
 The delivery statuses (`delivered`, `submitted`, `uncertain`, `not_delivered`) are defined
 in the [protocol](../protocol.md#delivery).
 
+## Experimental A2A probe
+
+From this checkout, run `python -m arda.a2a <port> -- '<synthetic text>'` for a single A2A
+1.0 JSON-RPC exchange with a peer on `127.0.0.1`. The module prints the peer's correlated
+JSON-RPC result envelope. Exit `0` means a response was received, so check the Task state
+if the peer returned a Task. Exit `1` means the probe failed and exit `2` means invalid
+arguments. After a failed POST, the peer may already have received the message. See the
+[local interop example](../examples/a2a-loopback.md) for setup and limits.
+
 ## JSON output
 
 | Command | Top-level fields |

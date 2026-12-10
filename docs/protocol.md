@@ -173,6 +173,10 @@ preserve the standard's requirements, and the interface must be declared in an A
 Card. Herdr prompting has no such mapping or declaration here. The repository tests
 exercise `arda/1` against fake Herdr, not A2A interoperability or conformance.
 
+**EXPERIMENTAL, local branch:** The [loopback probe](examples/a2a-loopback.md) reads a
+local peer's Agent Card and issues one A2A 1.0 JSON-RPC `SendMessage` with a text part.
+It runs as a separate Python module outside the Herdr plugin and its standing approval.
+
 **Conceptual analogy only:** the following is a guide to the intent of handoff messages,
 not a translation layer or a list of A2A states implemented by ARDA.
 
