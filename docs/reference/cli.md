@@ -78,6 +78,19 @@ if the peer returned a Task. Exit `1` means the probe failed and exit `2` means 
 arguments. After a failed POST, the peer may already have received the message. See the
 [local interop example](../examples/a2a-loopback.md) for setup and limits.
 
+For a caller that needs a final text answer, run:
+
+```sh
+python -m arda.a2a --require-answer <port> -- '<synthetic text>'
+```
+
+Exit `0` requires an agent Message with
+nonblank text or a completed Task with identified, nonblank text artifacts. An
+interrupted, failed or still-running Task exits `1`. For each correlated result,
+stdout still contains the original JSON envelope and stderr explains any rejected
+outcome. This mode checks the shape of a one-turn text answer. The caller checks its
+meaning and any host delivery receipts.
+
 ## JSON output
 
 | Command | Top-level fields |

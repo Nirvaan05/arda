@@ -85,8 +85,56 @@ def send_message(port, text):
     return response
 
 
+def nonblank(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def require_text_parts(parts):
+    if not isinstance(parts, list) or not parts:
+        raise ValueError('expected nonempty text parts')
+    for part in parts:
+        if (not isinstance(part, dict) or not isinstance(part.get('text'), str)
+                or {'raw', 'url', 'data'} & part.keys()):
+            raise ValueError('expected a text-only answer')
+    if not any(nonblank(part['text']) for part in parts):
+        raise ValueError('expected nonblank answer text')
+
+
+def require_answer(result):
+    """Check the one-turn text contract after send_message validated the RPC envelope."""
+    if 'message' in result:
+        message = result['message']
+        if (message.get('role') != 'ROLE_AGENT' or not nonblank(message.get('messageId'))
+                or not nonblank(message.get('contextId'))):
+            raise ValueError('expected an agent message with messageId and contextId')
+        require_text_parts(message.get('parts'))
+        return
+
+    task = result['task']
+    if not nonblank(task.get('id')) or not nonblank(task.get('contextId')):
+        raise ValueError('missing task identity')
+    status = task.get('status')
+    state = status.get('state') if isinstance(status, dict) else None
+    if state in ('TASK_STATE_SUBMITTED', 'TASK_STATE_WORKING'):
+        raise ValueError(f'blocking SendMessage returned {state}')
+    if state in ('TASK_STATE_FAILED', 'TASK_STATE_REJECTED', 'TASK_STATE_CANCELED',
+                 'TASK_STATE_INPUT_REQUIRED', 'TASK_STATE_AUTH_REQUIRED'):
+        raise ValueError(f'no final answer: {state}')
+    if state != 'TASK_STATE_COMPLETED':
+        raise ValueError('missing or unknown task state')
+    artifacts = task.get('artifacts')
+    if not isinstance(artifacts, list) or not artifacts:
+        raise ValueError('completed task has no answer artifact')
+    for artifact in artifacts:
+        if not isinstance(artifact, dict) or not nonblank(artifact.get('artifactId')):
+            raise ValueError('missing answer artifact identity')
+        require_text_parts(artifact.get('parts'))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--require-answer', action='store_true',
+                        help='require a nonblank agent text reply or completed task with text artifacts')
     parser.add_argument('port', type=int, help=f'HTTP port on {HOST}')
     parser.add_argument('text', help='one synthetic text message')
     args = parser.parse_args(argv)
@@ -94,10 +142,12 @@ def main(argv=None):
         parser.error('provide a port from 1 to 65535 and nonempty text')
     try:
         response = send_message(args.port, args.text)
+        print(json.dumps(response))
+        if args.require_answer:
+            require_answer(response['result'])
     except (OSError, HTTPException, ValueError, RecursionError) as error:
         print(f'a2a: {error}', file=sys.stderr)
         return 1
-    print(json.dumps(response))
     return 0
 
 
