@@ -78,6 +78,31 @@ if the peer returned a Task. Exit `1` means the probe failed and exit `2` means 
 arguments. After a failed POST, the peer may already have received the message. See the
 [local interop example](../examples/a2a-loopback.md) for setup and limits.
 
+For a caller that needs a final text answer, run:
+
+```sh
+python -m arda.a2a --require-answer <port> -- '<synthetic text>'
+```
+
+Exit `0` requires an agent Message with
+nonblank text or a completed Task with identified, nonblank text artifacts. An
+interrupted, failed or still-running Task exits `1`. For each correlated result,
+stdout still contains the original JSON envelope and stderr explains any rejected
+outcome. This mode checks the shape of a one-turn text answer. The caller checks its
+meaning and any host delivery receipts.
+
+Use `--message-id ID` before the port to identify one logical message across
+intentional invocations. Omit it for a fresh UUID. Every invocation generates a fresh
+JSON-RPC ID and performs at most one send. Reusing an ID can suppress duplicate work
+only when the peer implements deduplication for that caller. After an ambiguous
+timeout, consult the peer's recovery contract before sending again.
+
+The probe waits up to five seconds per blocking socket operation by default. For
+a slower peer, set the wait explicitly, for example `--socket-timeout 15` before
+the port. Positive fractional seconds are accepted. Discovery and the blocking
+send both use this setting, so the total invocation can take longer. A timeout
+after submission leaves the worker outcome unknown. The probe sends once.
+
 ## JSON output
 
 | Command | Top-level fields |

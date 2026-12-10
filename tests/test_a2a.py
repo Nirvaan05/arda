@@ -3,7 +3,9 @@ import subprocess
 import sys
 import threading
 import unittest
+from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from unittest import mock
 
 import isolation  # noqa: F401  (before any test runs: keeps tests away from real Herdr)
 
@@ -51,9 +53,9 @@ class A2ATests(unittest.TestCase):
         self.addCleanup(worker.join)
         self.addCleanup(self.server.shutdown)
 
-    def run_probe(self):
+    def run_probe(self, *options):
         return subprocess.run(
-            [sys.executable, '-m', 'arda.a2a', str(self.server.server_port), '--', 'hello'],
+            [sys.executable, '-m', 'arda.a2a', *options, str(self.server.server_port), '--', 'hello'],
             capture_output=True, text=True, timeout=10,
         )
 
@@ -69,6 +71,82 @@ class A2ATests(unittest.TestCase):
         self.assertTrue(message['messageId'])
         self.assertEqual((message['role'], message['parts']), ('ROLE_USER', [{'text': 'hello'}]))
         self.assertEqual(json.loads(result.stdout)['result'], self.server.reply_fields['result'])
+
+    def test_require_answer_accepts_direct_text_and_completed_artifact(self):
+        message = self.server.reply_fields['result']
+        task = {'id': 't', 'contextId': 'c', 'status': {'state': 'TASK_STATE_COMPLETED'},
+                'artifacts': [{'artifactId': 'a', 'parts': [{'text': '23000 g'}]}]}
+        for reply in (message, {'task': task}):
+            with self.subTest(reply=reply):
+                self.server.reply_fields = {'result': reply}
+                process = self.run_probe('--require-answer')
+                self.assertEqual(process.returncode, 0, process.stderr)
+                self.assertEqual(json.loads(process.stdout)['result'], reply)
+
+    def test_caller_message_id_is_independent_of_the_rpc_id(self):
+        for options in (('--message-id', 'conversion-41'), ('--message-id', 'conversion-41'), (), ()):
+            process = self.run_probe(*options)
+            self.assertEqual(process.returncode, 0, process.stderr)
+        self.assertEqual([call[0] for call in self.server.calls], ['GET', 'POST'] * 4)
+        posts = [call[3] for call in self.server.calls if call[0] == 'POST']
+        message_ids = [post['params']['message']['messageId'] for post in posts]
+        self.assertEqual(message_ids[:2], ['conversion-41', 'conversion-41'])
+        self.assertEqual(len(set(message_ids)), 3)
+        self.assertEqual(len({post['id'] for post in posts}), 4)
+
+    def test_blank_message_id_is_rejected_before_discovery(self):
+        for invalid in ('', '   '):
+            process = self.run_probe('--message-id', invalid)
+            self.assertEqual(process.returncode, 2)
+            self.assertIn('nonblank', process.stderr)
+        self.assertEqual(self.server.calls, [])
+
+    def test_explicit_socket_timeout_allows_the_normal_exchange(self):
+        from arda import a2a
+
+        port = self.server.server_port
+        for options, seconds in (([], 5), (['--socket-timeout', '12.5'], 12.5)):
+            with self.subTest(seconds=seconds), mock.patch.object(a2a, 'HTTPConnection', wraps=HTTPConnection) as conn:
+                self.assertEqual(a2a.main([*options, str(port), 'hello']), 0)
+                conn.assert_called_once_with('127.0.0.1', port, timeout=seconds)
+        self.assertEqual([call[0] for call in self.server.calls], ['GET', 'POST'] * 2)
+
+    def test_invalid_socket_timeout_is_rejected_before_discovery(self):
+        for timeout in ('0', '-1', 'nan', 'inf', 'bad', '1e100'):
+            with self.subTest(timeout=timeout):
+                result = self.run_probe('--socket-timeout', timeout)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn('--socket-timeout', result.stderr)
+        self.assertEqual(self.server.calls, [])
+
+    def test_require_answer_preserves_nonanswers_for_inspection(self):
+        task = {'id': 't', 'contextId': 'c'}
+        message = self.server.reply_fields['result']['message']
+        cases = [
+            ({'task': {}}, 'task identity'),
+            ({'message': dict(message, role='ROLE_USER')}, 'agent message'),
+            ({'message': dict(message, contextId='')}, 'agent message'),
+            ({'message': dict(message, parts=[{'text': '   '}])}, 'text'),
+            ({'message': dict(message, parts=[{'text': 'x', 'data': 1}])}, 'text'),
+            ({'task': dict(task, status={'state': 'TASK_STATE_COMPLETED'})}, 'artifact'),
+            ({'task': dict(task, status={'state': 'TASK_STATE_COMPLETED'},
+                           artifacts=[{'parts': [{'text': '23000 g'}]}])}, 'artifact'),
+            ({'task': dict(task, status={'state': 'TASK_STATE_COMPLETED'},
+                           artifacts=[{'artifactId': 'a', 'parts': [{'url': 'urn:example:a'}]}])}, 'text'),
+            ({'task': dict(task, status={'state': 'other'})}, 'unknown task state'),
+        ]
+        for state in ('FAILED', 'REJECTED', 'CANCELED', 'INPUT_REQUIRED', 'AUTH_REQUIRED',
+                      'WORKING', 'SUBMITTED'):
+            cases.append(({'task': dict(task, status={'state': 'TASK_STATE_' + state})}, state))
+        for reply, reason in cases:
+            with self.subTest(reply=reply):
+                self.server.reply_fields = {'result': reply}
+                process = self.run_probe('--require-answer')
+                self.assertEqual(process.returncode, 1, process.stderr)
+                self.assertIn(reason, process.stderr)
+                self.assertEqual(json.loads(process.stdout)['result'], reply)
+        process = self.run_probe()
+        self.assertEqual(process.returncode, 0, process.stderr)
 
     def test_refuses_cards_without_a_same_origin_1_0_interface(self):
         for changes in ({'protocolVersion': '0.3'}, {'url': 'http://127.0.0.1:1/rpc'}):
