@@ -1,10 +1,10 @@
 # A2A 1.0 loopback experiment
 
 **EXPERIMENTAL.** This branch verifies outbound discovery and one non-streaming `SendMessage`
-on Windows against the independently implemented A2A Samples **Hello World Agent 0.0.1**,
+on Windows and Alpine Linux under WSL2 against the A2A Samples **Hello World Agent 0.0.1**,
 served by A2A Python SDK **1.4.1**. The binding is JSON-RPC 2.0 over loopback HTTP, with
 `A2A-Version: 1.0`. [Versioned specification](https://a2a-protocol.org/v1.0.0/specification/)
-· [Pinned peer source](https://github.com/a2aproject/a2a-samples/tree/4896c81242ffe1492fd55f2942b36a70ba3ccae4/samples/python/agents/helloworld)
+Â· [Pinned peer source](https://github.com/a2aproject/a2a-samples/tree/4896c81242ffe1492fd55f2942b36a70ba3ccae4/samples/python/agents/helloworld)
 
 ## Reproduce on Windows
 
@@ -23,6 +23,28 @@ the sample server with `Ctrl+C`.
 ```powershell
 python -m arda.a2a 9999 -- 'ARDA loopback hello'
 ```
+
+## Reproduce on Linux
+
+Use the same two pinned sample files. From their directory, start the peer in a
+separate terminal.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install 'a2a-sdk[http-server]==1.4.1' 'uvicorn==0.35.0'
+.venv/bin/python __main__.py
+```
+
+From the ARDA checkout, supply a logical message ID and require a final answer.
+
+```sh
+python3 -m arda.a2a --require-answer --message-id e453fdd4-ef6a-451f-ba9b-bf36b13477d1 --socket-timeout 12 9999 -- 'ARDA Linux loopback hello'
+```
+
+On Alpine 3.23.5 with Python 3.12.16, the CLI exited 0. The completed Task's
+first artifact read `Hello, World! I have received your request (ARDA Linux loopback hello)`.
+Its history preserved the supplied message ID and the RPC response had a separate ID.
+Stop the sample with Ctrl+C when finished.
 
 ## Observed exchange
 
