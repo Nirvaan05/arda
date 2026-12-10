@@ -81,6 +81,24 @@ class A2ATests(unittest.TestCase):
                 self.assertEqual(process.returncode, 0, process.stderr)
                 self.assertEqual(json.loads(process.stdout)['result'], reply)
 
+    def test_caller_message_id_is_independent_of_the_rpc_id(self):
+        for options in (('--message-id', 'conversion-41'), ('--message-id', 'conversion-41'), (), ()):
+            process = self.run_probe(*options)
+            self.assertEqual(process.returncode, 0, process.stderr)
+        self.assertEqual([call[0] for call in self.server.calls], ['GET', 'POST'] * 4)
+        posts = [call[3] for call in self.server.calls if call[0] == 'POST']
+        message_ids = [post['params']['message']['messageId'] for post in posts]
+        self.assertEqual(message_ids[:2], ['conversion-41', 'conversion-41'])
+        self.assertEqual(len(set(message_ids)), 3)
+        self.assertEqual(len({post['id'] for post in posts}), 4)
+
+    def test_blank_message_id_is_rejected_before_discovery(self):
+        for invalid in ('', '   '):
+            process = self.run_probe('--message-id', invalid)
+            self.assertEqual(process.returncode, 2)
+            self.assertIn('nonblank', process.stderr)
+        self.assertEqual(self.server.calls, [])
+
     def test_require_answer_preserves_nonanswers_for_inspection(self):
         task = {'id': 't', 'contextId': 'c'}
         message = self.server.reply_fields['result']['message']

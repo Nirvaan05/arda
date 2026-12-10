@@ -91,6 +91,12 @@ stdout still contains the original JSON envelope and stderr explains any rejecte
 outcome. This mode checks the shape of a one-turn text answer. The caller checks its
 meaning and any host delivery receipts.
 
+Use `--message-id ID` before the port to identify one logical message across
+intentional invocations. Omit it for a fresh UUID. Every invocation generates a fresh
+JSON-RPC ID and performs at most one send. Reusing an ID can suppress duplicate work
+only when the peer implements deduplication for that caller. After an ambiguous
+timeout, consult the peer's recovery contract before sending again.
+
 ## JSON output
 
 | Command | Top-level fields |

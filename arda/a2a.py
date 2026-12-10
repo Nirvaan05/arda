@@ -59,7 +59,11 @@ def jsonrpc_path(card, port):
     raise ValueError('Agent Card has no same-origin A2A 1.0 JSON-RPC interface for this probe')
 
 
-def send_message(port, text):
+def send_message(port, text, *, message_id=None):
+    if message_id is None:
+        message_id = str(uuid4())
+    elif not nonblank(message_id):
+        raise ValueError('message ID must be nonblank')
     # Connect only to the explicitly selected loopback port, even when a card advertises other URLs.
     with closing(HTTPConnection(HOST, port, timeout=5)) as connection:
         card = request_json(connection, 'GET', '/.well-known/agent-card.json')
@@ -68,7 +72,7 @@ def send_message(port, text):
         response = request_json(connection, 'POST', path, {
             'jsonrpc': '2.0', 'id': request_id, 'method': 'SendMessage',
             'params': {
-                'message': {'messageId': str(uuid4()), 'role': 'ROLE_USER', 'parts': [{'text': text}]},
+                'message': {'messageId': message_id, 'role': 'ROLE_USER', 'parts': [{'text': text}]},
                 'configuration': {'acceptedOutputModes': ['text/plain']},
             },
         })
@@ -135,13 +139,16 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--require-answer', action='store_true',
                         help='require a nonblank agent text reply or completed task with text artifacts')
+    parser.add_argument('--message-id', help='use this logical message ID (default: a new UUID)')
     parser.add_argument('port', type=int, help=f'HTTP port on {HOST}')
     parser.add_argument('text', help='one synthetic text message')
     args = parser.parse_args(argv)
+    if args.message_id is not None and not nonblank(args.message_id):
+        parser.error('--message-id must be nonblank')
     if not 1 <= args.port <= 65535 or not args.text.strip():
         parser.error('provide a port from 1 to 65535 and nonempty text')
     try:
-        response = send_message(args.port, args.text)
+        response = send_message(args.port, args.text, message_id=args.message_id)
         print(json.dumps(response))
         if args.require_answer:
             require_answer(response['result'])
