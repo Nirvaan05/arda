@@ -69,6 +69,40 @@ same options. It also creates the `arda.exe` launcher. See the
 The delivery statuses (`delivered`, `submitted`, `uncertain`, `not_delivered`) are defined
 in the [protocol](../protocol.md#delivery).
 
+## Experimental A2A probe
+
+From this checkout, run `python -m arda.a2a <port> -- '<synthetic text>'` for a single A2A
+1.0 JSON-RPC exchange with a peer on `127.0.0.1`. The module prints the peer's correlated
+JSON-RPC result envelope. Exit `0` means a response was received, so check the Task state
+if the peer returned a Task. Exit `1` means the probe failed and exit `2` means invalid
+arguments. After a failed POST, the peer may already have received the message. See the
+[local interop example](../examples/a2a-loopback.md) for setup and limits.
+
+For a caller that needs a final text answer, run:
+
+```sh
+python -m arda.a2a --require-answer <port> -- '<synthetic text>'
+```
+
+Exit `0` requires an agent Message with
+nonblank text or a completed Task with identified, nonblank text artifacts. An
+interrupted, failed or still-running Task exits `1`. For each correlated result,
+stdout still contains the original JSON envelope and stderr explains any rejected
+outcome. This mode checks the shape of a one-turn text answer. The caller checks its
+meaning and any host delivery receipts.
+
+Use `--message-id ID` before the port to identify one logical message across
+intentional invocations. Omit it for a fresh UUID. Every invocation generates a fresh
+JSON-RPC ID and performs at most one send. Reusing an ID can suppress duplicate work
+only when the peer implements deduplication for that caller. After an ambiguous
+timeout, consult the peer's recovery contract before sending again.
+
+The probe waits up to five seconds per blocking socket operation by default. For
+a slower peer, set the wait explicitly, for example `--socket-timeout 15` before
+the port. Positive fractional seconds are accepted. Discovery and the blocking
+send both use this setting, so the total invocation can take longer. A timeout
+after submission leaves the worker outcome unknown. The probe sends once.
+
 ## JSON output
 
 | Command | Top-level fields |

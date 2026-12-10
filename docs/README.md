@@ -9,6 +9,7 @@
 | --- | --- |
 | Understand why ARDA exists | [Mental model](mental-model.md) |
 | See how ARDA fits inside Herdr | [Architecture](architecture.md) |
+| Evaluate the proposed A2A connection to an Orca worker | [A2A host interoperability proposal](proposals/a2a-host-interoperability.md) |
 | Understand how agents are found across sessions and machines | [Discovery and routing](discovery.md) |
 | Know the exact addresses, messages and delivery rules | [Protocol](protocol.md) |
 | Install ARDA and hand over a first task | [Getting started](getting-started.md) |
